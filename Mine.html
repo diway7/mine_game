@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minecraft 3D Voxel World</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            user-select: none;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #87CEEB;
+        }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 14px;
+            height: 14px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 20;
+        }
+        #crosshair::before, #crosshair::after {
+            content: '';
+            position: absolute;
+            background: rgba(255, 255, 255, 0.85);
+            box-shadow: 0 0 2px rgba(0,0,0,0.8);
+        }
+        #crosshair::before {
+            top: 6px; left: 0; width: 14px; height: 2px;
+        }
+        #crosshair::after {
+            top: 0; left: 6px; width: 2px; height: 14px;
+        }
+
+        .hotbar-slot {
+            width: 52px;
+            height: 52px;
+            background: rgba(0, 0, 0, 0.5);
+            border: 3px solid #8b8b8b;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            cursor: pointer;
+            transition: all 0.1s ease;
+        }
+        .hotbar-slot.active {
+            border-color: #ffffff;
+            background: rgba(255, 255, 255, 0.25);
+            transform: scale(1.1);
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+        .hotbar-slot-number {
+            position: absolute;
+            top: 2px;
+            left: 4px;
+            font-size: 10px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 1px 1px 0 #000;
+        }
+        .block-preview {
+            width: 32px;
+            height: 32px;
+            border-radius: 4px;
+            box-shadow: inset -2px -2px 0 rgba(0,0,0,0.3), inset 2px 2px 0 rgba(255,255,255,0.4);
+        }
+    </style>
+</head>
+<body class="relative">
+
+    <!-- 3D Canvas -->
+    <div id="game-container" class="w-full h-full"></div>
+
+    <!-- Crosshair -->
+    <div id="crosshair"></div>
+
+    <!-- Start / Pause Menu -->
+    <div id="menu-overlay" class="absolute inset-0 bg-black/75 z-50 flex flex-col items-center justify-center p-4 text-white">
+        <div class="max-w-md w-full text-center space-y-6 bg-slate-900/90 border border-emerald-500/30 p-8 rounded-2xl shadow-2xl backdrop-blur-md">
+            <h1 class="text-4xl font-extrabold tracking-wider text-emerald-400 flex items-center justify-center gap-3">
+                <i class="fa-solid fa-cube"></i> MINECRAFT 3D
+            </h1>
+            <p class="text-slate-300 text-sm">Исследуйте мир, ломайте и стройте блоки!</p>
+            
+            <div class="grid grid-cols-1 gap-2 text-left bg-slate-950/80 p-4 rounded-xl text-xs text-slate-300 border border-slate-800">
+                <div><span class="text-emerald-400 font-bold">W A S D</span> — Движение</div>
+                <div><span class="text-emerald-400 font-bold">ПРОБЕЛ</span> — Прыжок</div>
+                <div><span class="text-emerald-400 font-bold">ЛКМ</span> — Разрушить блок</div>
+                <div><span class="text-emerald-400 font-bold">ПКМ</span> — Поставить блок</div>
+                <div><span class="text-emerald-400 font-bold">1 - 6</span> / Колесико — Выбор блока</div>
+                <div><span class="text-emerald-400 font-bold">ESC</span> — Пауза / Меню</div>
+            </div>
+
+            <button id="btn-start" class="w-full py-4 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-slate-950 font-black text-xl rounded-xl transition transform hover:scale-105 shadow-lg shadow-emerald-500/20">
+                НАЧАТЬ ИГРУ
+            </button>
+        </div>
+    </div>
+
+    <!-- HUD Overlay -->
+    <div id="hud" class="absolute inset-0 pointer-events-none z-10 flex flex-col justify-between p-6 hidden">
+        <!-- Top Info Bar -->
+        <div class="flex justify-between items-start">
+            <div class="bg-slate-900/80 backdrop-blur-md px-4 py-2 rounded-xl border border-white/10 text-white text-xs space-y-1">
+                <div><strong>Координаты:</strong> <span id="hud-coords">X: 0, Y: 0, Z: 0</span></div>
+                <div><strong>Выбранный блок:</strong> <span id="hud-block-name" class="text-emerald-400 font-bold">Трава</span></div>
+            </div>
+        </div>
+
+        <!-- Hotbar (Bottom Centered) -->
+        <div class="self-center flex gap-2 p-2 bg-black/40 backdrop-blur-md rounded-xl border border-white/10 pointer-events-auto">
+            <div class="hotbar-slot active" data-slot="1">
+                <span class="hotbar-slot-number">1</span>
+                <div class="block-preview" style="background-color: #557a2b;"></div>
+            </div>
+            <div class="hotbar-slot" data-slot="2">
+                <span class="hotbar-slot-number">2</span>
+                <div class="block-preview" style="background-color: #866043;"></div>
+            </div>
+            <div class="hotbar-slot" data-slot="3">
+                <span class="hotbar-slot-number">3</span>
+                <div class="block-preview" style="background-color: #7a7a7a;"></div>
+            </div>
+            <div class="hotbar-slot" data-slot="4">
+                <span class="hotbar-slot-number">4</span>
+                <div class="block-preview" style="background-color: #674d32;"></div>
+            </div>
+            <div class="hotbar-slot" data-slot="5">
+                <span class="hotbar-slot-number">5</span>
+                <div class="block-preview" style="background-color: #2e591b;"></div>
+            </div>
+            <div class="hotbar-slot" data-slot="6">
+                <span class="hotbar-slot-number">6</span>
+                <div class="block-preview" style="background-color: #d1b87d;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- BLOCK TYPES DEFINITION ---
+        const BLOCKS = {
+            1: { id: 1, name: 'Трава', color: 0x557a2b, topColor: 0x669933, sideColor: 0x557a2b },
+            2: { id: 2, name: 'Земля', color: 0x866043 },
+            3: { id: 3, name: 'Камень', color: 0x7a7a7a },
+            4: { id: 4, name: 'Дерево', color: 0x674d32 },
+            5: { id: 5, name: 'Листва', color: 0x2e591b, transparent: true },
+            6: { id: 6, name: 'Песок', color: 0xd1b87d }
+        };
+
+        // --- GAME ENGINE & WORLD STATE ---
+        const WORLD_SIZE = 32; // 32x32 blocks size
+        const WORLD_DEPTH = 16;
+        const blocksWorld = new Map(); // Key: "x,y,z" -> Mesh
+
+        let scene, camera, renderer;
+        let cameraHolder;
+        let clock = new THREE.Clock();
+
+        let selectedBlockType = 1;
+        let highlightBox;
+
+        // Player physics
+        const player = {
+            position: new THREE.Vector3(16, 12, 16),
+            velocity: new THREE.Vector3(),
+            onGround: false,
+            speed: 7.0,
+            jumpForce: 8.5
+        };
+
+        const keys = {};
+        let mouseYaw = 0;
+        let mousePitch = 0;
+        let isGameStarted = false;
+        let isPaused = true;
+
+        // --- INITIALIZATION ---
+        function init() {
+            // 1. Scene & Skybox
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87CEEB);
+            scene.fog = new THREE.FogExp2(0x87CEEB, 0.015);
+
+            // 2. Camera Setup
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            cameraHolder = new THREE.Group();
+            cameraHolder.position.copy(player.position);
+            cameraHolder.add(camera);
+            scene.add(cameraHolder);
+
+            // 3. Renderer Setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('game-container').appendChild(renderer.domElement);
+
+            // 4. Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xffffff, 0.7);
+            sunLight.position.set(40, 80, 40);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 0.5;
+            sunLight.shadow.camera.far = 200;
+            const d = 40;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            scene.add(sunLight);
+
+            // 5. Wireframe Highlight Box for Looking at Blocks
+            const wireGeo = new THREE.BoxGeometry(1.01, 1.01, 1.01);
+            const wireMat = new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, wireframeLinewidth: 2 });
+            highlightBox = new THREE.Mesh(wireGeo, wireMat);
+            highlightBox.visible = false;
+            scene.add(highlightBox);
+
+            // 6. Generate Voxel World
+            generateWorld();
+
+            // 7. Event Handlers
+            setupEvents();
+
+            // 8. Start Game Loop
+            animate();
+        }
+
+        // --- VOXEL WORLD GENERATION ---
+        function getBlockKey(x, y, z) {
+            return `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
+        }
+
+        function createBlockMesh(type) {
+            const blockDef = BLOCKS[type];
+            const geo = new THREE.BoxGeometry(1, 1, 1);
+            const mat = new THREE.MeshStandardMaterial({
+                color: blockDef.color,
+                roughness: 0.8,
+                metalness: 0.1,
+                transparent: blockDef.transparent || false,
+                opacity: blockDef.transparent ? 0.85 : 1.0
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            return mesh;
+        }
+
+        function setBlock(x, y, z, type) {
+            const key = getBlockKey(x, y, z);
+            
+            // Remove existing block if type is 0
+            if (type === 0) {
+                if (blocksWorld.has(key)) {
+                    scene.remove(blocksWorld.get(key));
+                    blocksWorld.delete(key);
+                }
+                return;
+            }
+
+            // Create or replace block
+            if (blocksWorld.has(key)) {
+                scene.remove(blocksWorld.get(key));
+            }
+
+            const mesh = createBlockMesh(type);
+            mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+            mesh.userData = { x, y, z, type };
+            scene.add(mesh);
+            blocksWorld.set(key, mesh);
+        }
+
+        function generateWorld() {
+            // Simple procedural terrain generator
+            for (let x = 0; x < WORLD_SIZE; x++) {
+                for (let z = 0; z < WORLD_SIZE; z++) {
+                    // Simulating smooth hills with Sine waves
+                    const height = Math.floor(5 + Math.sin(x * 0.2) * 2 + Math.cos(z * 0.2) * 2);
+
+                    for (let y = 0; y <= height; y++) {
+                        let type = 3; // Stone deep down
+                        if (y === height) type = 1; // Grass top
+                        else if (y > height - 3) type = 2; // Dirt middle
+
+                        setBlock(x, y, z, type);
+                    }
+
+                    // Random Trees
+                    if (x > 3 && x < WORLD_SIZE - 3 && z > 3 && z < WORLD_SIZE - 3) {
+                        if (Math.random() < 0.02) {
+                            spawnTree(x, height + 1, z);
+                        }
+                    }
+                }
+            }
+        }
+
+        function spawnTree(x, y, z) {
+            // Wood trunk
+            for (let i = 0; i < 4; i++) {
+                setBlock(x, y + i, z, 4);
+            }
+            // Leaves
+            for (let lx = -1; lx <= 1; lx++) {
+                for (let lz = -1; lz <= 1; lz++) {
+                    for (let ly = 3; ly <= 4; ly++) {
+                        if (lx === 0 && lz === 0 && ly === 3) continue;
+                        setBlock(x + lx, y + ly, z + lz, 5);
+                    }
+                }
+            }
+        }
+
+        // --- CONTROLS & EVENT LISTENERS ---
+        function setupEvents() {
+            const menu = document.getElementById('menu-overlay');
+            const btnStart = document.getElementById('btn-start');
+
+            btnStart.addEventListener('click', () => {
+                document.body.requestPointerLock();
+            });
+
+            document.addEventListener('pointerlockchange', () => {
+                if (document.pointerLockElement === document.body) {
+                    isPaused = false;
+                    isGameStarted = true;
+                    menu.classList.add('hidden');
+                    document.getElementById('hud').classList.remove('hidden');
+                } else {
+                    isPaused = true;
+                    menu.classList.remove('hidden');
+                }
+            });
+
+            // Mouse Look
+            document.addEventListener('mousemove', (e) => {
+                if (isPaused) return;
+
+                const sensitivity = 0.0022;
+                mouseYaw -= e.movementX * sensitivity;
+                mousePitch -= e.movementY * sensitivity;
+
+                mousePitch = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, mousePitch));
+
+                cameraHolder.rotation.y = mouseYaw;
+                camera.rotation.x = mousePitch;
+            });
+
+            // Keyboard Press
+            document.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+
+                // Hotbar Keys 1-6
+                if (e.code.startsWith('Digit')) {
+                    const digit = parseInt(e.code.replace('Digit', ''));
+                    if (digit >= 1 && digit <= 6) {
+                        selectHotbarSlot(digit);
+                    }
+                }
+            });
+
+            document.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+
+            // Mouse Clicks (Destroy / Build)
+            document.addEventListener('mousedown', (e) => {
+                if (isPaused) return;
+
+                if (e.button === 0) handleBlockAction('destroy');
+                if (e.button === 2) handleBlockAction('build');
+            });
+
+            // Mouse Scroll Hotbar
+            document.addEventListener('wheel', (e) => {
+                if (isPaused) return;
+                if (e.deltaY > 0) {
+                    selectedBlockType = selectedBlockType % 6 + 1;
+                } else {
+                    selectedBlockType = (selectedBlockType - 2 + 6) % 6 + 1;
+                }
+                selectHotbarSlot(selectedBlockType);
+            });
+
+            // Prevent Right-click Context Menu
+            document.addEventListener('contextmenu', e => e.preventDefault());
+
+            // Window Resize
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        function selectHotbarSlot(slot) {
+            selectedBlockType = slot;
+            document.querySelectorAll('.hotbar-slot').forEach(el => {
+                el.classList.toggle('active', parseInt(el.dataset.slot) === slot);
+            });
+            document.getElementById('hud-block-name').innerText = BLOCKS[slot].name;
+        }
+
+        // --- RAYCASTING FOR BLOCK INTERACTION ---
+        function getTargetBlockInfo() {
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            
+            const intersects = raycaster.intersectObjects(Array.from(blocksWorld.values()));
+
+            if (intersects.length > 0 && intersects[0].distance <= 6.0) {
+                const hit = intersects[0];
+                const blockMesh = hit.object;
+                const norm = hit.face.normal;
+
+                const destroyPos = new THREE.Vector3(
+                    blockMesh.userData.x,
+                    blockMesh.userData.y,
+                    blockMesh.userData.z
+                );
+
+                const buildPos = destroyPos.clone().add(norm);
+
+                return { hit: true, destroyPos, buildPos, blockMesh };
+            }
+
+            return { hit: false };
+        }
+
+        function handleBlockAction(action) {
+            const info = getTargetBlockInfo();
+            if (!info.hit) return;
+
+            if (action === 'destroy') {
+                setBlock(info.destroyPos.x, info.destroyPos.y, info.destroyPos.z, 0);
+            } else if (action === 'build') {
+                // Prevent placing block inside player's body box
+                const pBox = new THREE.Box3().setFromCenterAndSize(
+                    cameraHolder.position,
+                    new THREE.Vector3(0.6, 1.8, 0.6)
+                );
+                const bBox = new THREE.Box3().setFromCenterAndSize(
+                    new THREE.Vector3(info.buildPos.x + 0.5, info.buildPos.y + 0.5, info.buildPos.z + 0.5),
+                    new THREE.Vector3(1, 1, 1)
+                );
+
+                if (!pBox.intersectsBox(bBox)) {
+                    setBlock(info.buildPos.x, info.buildPos.y, info.buildPos.z, selectedBlockType);
+                }
+            }
+        }
+
+        // --- PLAYER PHYSICS & COLLISION ---
+        function checkCollisionAt(pos) {
+            const pBox = new THREE.Box3().setFromCenterAndSize(pos, new THREE.Vector3(0.6, 1.8, 0.6));
+            
+            const minX = Math.floor(pos.x - 1);
+            const maxX = Math.floor(pos.x + 1);
+            const minY = Math.floor(pos.y - 1);
+            const maxY = Math.floor(pos.y + 1);
+            const minZ = Math.floor(pos.z - 1);
+            const maxZ = Math.floor(pos.z + 1);
+
+            for (let x = minX; x <= maxX; x++) {
+                for (let y = minY; y <= maxY; y++) {
+                    for (let z = minZ; z <= maxZ; z++) {
+                        const key = getBlockKey(x, y, z);
+                        if (blocksWorld.has(key)) {
+                            const bBox = new THREE.Box3().setFromCenterAndSize(
+                                new THREE.Vector3(x + 0.5, y + 0.5, z + 0.5),
+                                new THREE.Vector3(1, 1, 1)
+                            );
+                            if (pBox.intersectsBox(bBox)) return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        function updatePlayer(delta) {
+            if (isPaused) return;
+
+            // Movement Inputs
+            const moveVector = new THREE.Vector3();
+            if (keys['KeyW']) moveVector.z -= 1;
+            if (keys['KeyS']) moveVector.z += 1;
+            if (keys['KeyA']) moveVector.x -= 1;
+            if (keys['KeyD']) moveVector.x += 1;
+
+            moveVector.normalize();
+            moveVector.applyAxisAngle(new THREE.Vector3(0, 1, 0), mouseYaw);
+
+            // Horizontal velocity
+            player.velocity.x = moveVector.x * player.speed;
+            player.velocity.z = moveVector.z * player.speed;
+
+            // Gravity & Jumping
+            player.velocity.y -= 24 * delta;
+
+            if (player.onGround && keys['Space']) {
+                player.velocity.y = player.jumpForce;
+                player.onGround = false;
+            }
+
+            // Move X
+            const posNextX = cameraHolder.position.clone();
+            posNextX.x += player.velocity.x * delta;
+            if (!checkCollisionAt(posNextX)) {
+                cameraHolder.position.x = posNextX.x;
+            } else {
+                player.velocity.x = 0;
+            }
+
+            // Move Z
+            const posNextZ = cameraHolder.position.clone();
+            posNextZ.z += player.velocity.z * delta;
+            if (!checkCollisionAt(posNextZ)) {
+                cameraHolder.position.z = posNextZ.z;
+            } else {
+                player.velocity.z = 0;
+            }
+
+            // Move Y (Vertical)
+            const posNextY = cameraHolder.position.clone();
+            posNextY.y += player.velocity.y * delta;
+            if (!checkCollisionAt(posNextY)) {
+                cameraHolder.position.y = posNextY.y;
+                player.onGround = false;
+            } else {
+                if (player.velocity.y < 0) {
+                    player.onGround = true;
+                }
+                player.velocity.y = 0;
+            }
+
+            // Respawn if fell out of world
+            if (cameraHolder.position.y < -10) {
+                cameraHolder.position.set(16, 20, 16);
+                player.velocity.set(0, 0, 0);
+            }
+
+            // Update UI Coords
+            const cp = cameraHolder.position;
+            document.getElementById('hud-coords').innerText = `X: ${cp.x.toFixed(1)}, Y: ${cp.y.toFixed(1)}, Z: ${cp.z.toFixed(1)}`;
+        }
+
+        // --- MAIN RENDER LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = Math.min(clock.getDelta(), 0.1);
+
+            if (isGameStarted && !isPaused) {
+                updatePlayer(delta);
+
+                // Update Highlight Wireframe Box on target block
+                const info = getTargetBlockInfo();
+                if (info.hit) {
+                    highlightBox.position.set(
+                        info.destroyPos.x + 0.5,
+                        info.destroyPos.y + 0.5,
+                        info.destroyPos.z + 0.5
+                    );
+                    highlightBox.visible = true;
+                } else {
+                    highlightBox.visible = false;
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Start App
+        window.onload = init;
+    </script>
+</body>
+</html>
